@@ -686,6 +686,34 @@ Structuur:
           const participants = selectedCouncillors.filter((member) =>
             successfulRoundOne.some((answer) => answer.id === member.id),
           );
+          // Independent local decision before each intervention, bounded by the orchestrator.
+          const agentDecisions = new Map<string, number>();
+          async function decideAction(member: (typeof participants)[number]) {
+            const used = agentDecisions.get(member.id) ?? 0;
+            if (used >= 2) return "DONE" as const;
+            const recent = chatMessages.slice(-6).map(entry => ({
+              speaker: entry.name, message: entry.message.slice(0, 320),
+            }));
+            try {
+              const raw = await generateCouncilReply({
+                model: member.model,
+                prompt: `You are ${member.name}. Decide whether you have a NEW useful contribution.
+User question: ${question}
+Confirmed user facts: ${confirmedUserContext}
+Recent debate: ${JSON.stringify(recent)}
+Choose SPEAK only to add a concrete option, correct an error, or resolve an objection.
+Choose WAIT to listen, or DONE when nothing useful remains.
+Return only JSON: {"action":"SPEAK|WAIT|DONE","reason":"short explanation"}`,
+                options: { temperature: 0.15, num_ctx: 4096, num_predict: 100 },
+                keep_alive: keepAlive,
+              }, request.signal, () => {});
+              const decision = parseJsonResponse<{action?:string}>(raw);
+              if (decision.action === "WAIT" || decision.action === "DONE") return decision.action;
+            } catch {
+              // Decision failure falls back to a normal response.
+            }
+            return "SPEAK" as const;
+          }
           const maxReplies =
             participants.length === 1 ? 2 : mode === "deep" ? 7 : 3;
           const debateFocus = [
@@ -779,6 +807,13 @@ Return only JSON:
             speaker = await chooseNextSpeaker(turn);
             if (!speaker) break;
             const member: (typeof participants)[number] = speaker;
+            const action = await decideAction(member);
+            agentDecisions.set(member.id, (agentDecisions.get(member.id) ?? 0) + 1);
+            if (action !== "SPEAK") {
+              emit("debate_status", { id: member.id, status: "done" });
+              if (participants.every(candidate => (agentDecisions.get(candidate.id) ?? 0) >= 2)) break;
+              continue;
+            }
             speakCounts.set(member.id, (speakCounts.get(member.id) ?? 0) + 1);
             const others = participants.filter(
               (participant) => participant.id !== member.id,
