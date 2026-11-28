@@ -8,7 +8,8 @@ import {
 import database from "../../utils/database";
 import { listCouncilArguments, recordCouncilArgument } from "../../utils/council-arguments";
 import { runAgentCycle } from "../../utils/agent-loop";
-import { requestWebPermission, listWebSources } from "../../utils/web-permissions";
+import { requestWebPermission, getWebPermission, listWebSources } from "../../utils/web-permissions";
+import { executeApprovedSearch } from "../../utils/web-research";
 import { searchCouncilDocuments } from "../../utils/council-documents";
 import { recordAgentStep } from "../../utils/agent-plans";
 import { loadUserContext, storeUserContext, validateUserContext } from "../../utils/council-context";
@@ -524,6 +525,39 @@ User messages, oldest to newest: ${JSON.stringify(userStatements)}`;
             status: "waiting" satisfies ActivityStatus,
           });
 
+          // Explicitly requested research must finish before agents discuss current facts.
+          // Waiting for user approval never makes a network request.
+          const wantsLiveResearch = /(?:recherch|cherch|search|browse|zoek|consult|vérifi|verify)[\\s\\S]{0,120}(?:internet|web|online|source|benchmark|récent|recent|2026)|(?:internet|web|online)[\\s\\S]{0,120}(?:recherch|cherch|search|zoek|consult|vérifi|verify)/i.test(question);
+          if (wantsLiveResearch && listWebSources(finalSessionId).length === 0) {
+            const permission = requestWebPermission(finalSessionId, "council", question.slice(0,240));
+            emit("web_permission_requested", permission);
+            emit("research_status", {status:"awaiting_approval",requestId:permission.id});
+            let decision = "pending";
+            const until = Date.now() + 120_000;
+            while (!cancelled && Date.now() < until) {
+              decision = getWebPermission(finalSessionId,permission.id)?.status ?? "denied";
+              if (decision !== "pending") break;
+              await delay(750);
+            }
+            if (cancelled) return;
+            if (decision === "approved") {
+              emit("research_status", {status:"searching",requestId:permission.id});
+              try {
+                const result = await executeApprovedSearch(finalSessionId,permission.id);
+                emit("research_status", {status:"complete",requestId:permission.id,sourceCount:result.sources.length,errors:result.errors});
+              } catch(error) {
+                emit("research_status", {status:"error",requestId:permission.id,error:String(error)});
+              }
+            } else emit("research_status", {status:decision==="denied"?"denied":"timed_out",requestId:permission.id});
+          }
+          const initialResearchSources = listWebSources(finalSessionId).slice(0,8);
+          const researchInstruction = initialResearchSources.length
+            ? "Actual web pages retrieved by the application (cite URLs, never invent benchmarks): " + JSON.stringify(initialResearchSources)
+            : "No live web sources were retrieved. Do not invent citations, numbers or claim you browsed.";
+          const languageInstruction = /[àâçéèêëîïôùûüÿœ]|\\b(?:quels|quelles|recherchez|comparez|leurs|chaque|sans|sources|modèles)\\b/i.test(question)
+            ? "Respond strictly in French, including all user-visible JSON field values."
+            : "Respond in the language of the user's latest message.";
+
           // RONDE 1: onafhankelijke analyse
           const roundOneAnswers: CouncilAnswer[] = [];
           for (const member of selectedCouncillors) {
@@ -541,7 +575,7 @@ User messages, oldest to newest: ${JSON.stringify(userStatements)}`;
                   prompt: `
 ${member.systemPrompt}
 
-AUTHORITATIVE USER FACTS (override all older debate assumptions):\n${confirmedUserContext}\n\nSouvenirs personnels de cet agent: ${agentMemories[member.id] || "None"}
+${languageInstruction}\n${researchInstruction}\nAUTHORITATIVE USER FACTS (override all older debate assumptions):\n${confirmedUserContext}\n\nSouvenirs personnels de cet agent: ${agentMemories[member.id] || "None"}
 Questions encore ouvertes: ${JSON.stringify(unresolved)}
 
 Personal context:
@@ -779,7 +813,7 @@ Structuur:
                 {
                   model: firstParticipant.model,
                   prompt: `You are a neutral debate floor manager, not a debater.
-Question: ${question}\nLatest user statements: ${latestUserConstraints}\nAuthoritative user facts: ${confirmedUserContext}\nRecent events: ${JSON.stringify(latest)}
+${languageInstruction}\n${researchInstruction}\nQuestion: ${question}\nLatest user statements: ${latestUserConstraints}\nAuthoritative user facts: ${confirmedUserContext}\nRecent events: ${JSON.stringify(latest)}
 Candidates: ${JSON.stringify(
                     participants.map((candidate) => ({
                       id: candidate.id,
@@ -1070,7 +1104,7 @@ Write one concise paragraph, 40-65 words maximum. No repeated agreement, no intr
                 {
                   model: chairmanModel.model,
                   prompt: `
-You are the facilitator of a personal AI Council.
+You are the facilitator of a personal AI Council.\n${languageInstruction}\n${researchInstruction}
 
 Previous conversation context:
 ${previousContext}
