@@ -279,6 +279,7 @@ function handleEvent({ type, payload }: { type: string; payload: any }) {
         : payload.status === "searching" ? "Searching approved websites…"
         : payload.status === "complete" ? "Research completed: " + payload.sourceCount + " pages retrieved."
         : payload.status === "error" ? "Web research failed: " + payload.error
+        : payload.status === "no_sources" ? "No web pages retrieved. The council stopped rather than inventing benchmarks. Check SearXNG and retry." 
         : payload.status === "denied" ? "Web research denied. Continuing without internet."
         : "Research approval timed out. Continuing without internet.";
       if(payload.status === "complete") void refreshWebRequests();
