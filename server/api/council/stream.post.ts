@@ -8,6 +8,7 @@ import {
 import database from "../../utils/database";
 import { listCouncilArguments, recordCouncilArgument } from "../../utils/council-arguments";
 import { runAgentCycle } from "../../utils/agent-loop";
+import { requestWebPermission } from "../../utils/web-permissions";
 import { loadUserContext, storeUserContext, validateUserContext } from "../../utils/council-context";
 
 type CouncilMode = "quick" | "deep";
@@ -715,6 +716,10 @@ Structuur:
                 onStep: (step, index) => emit("agent_step", {
                   id: member.id, action: step.action, reason: step.reason, index,
                 }),
+                onWebRequest: (query) => {
+                  const permission = requestWebPermission(finalSessionId, member.id, query);
+                  emit("web_permission_requested", permission);
+                },
                 onTool: (evidence) => emit("agent_tool_result", {
                   id: member.id, tool: evidence.tool, result: evidence.output,
                 }),
