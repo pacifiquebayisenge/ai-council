@@ -50,6 +50,23 @@ const rememberedFacts = ref<{key:string;value:string;evidence:string}[]>([]);
 const memoryDrafts = ref<Record<string,string>>({});
 const agentModels = ref<Record<string,string>>({});
 const workspaceError = ref("");
+interface LedgerEntry {
+  id: string;
+  agentId: string;
+  kind: "proposal" | "objection" | "revision" | "clarification";
+  text: string;
+  evidence: string | null;
+}
+const argumentLedger = ref<LedgerEntry[]>([]);
+const latestToolResult = ref("");
+async function refreshArguments() {
+  if (!sessionId.value) return;
+  try {
+    const response = await $fetch<{arguments:LedgerEntry[]}>("/api/council/arguments",{query:{sessionId:sessionId.value}});
+    argumentLedger.value = response.arguments;
+  } catch(e) { workspaceError.value = String(e); }
+}
+
 const health = ref("");
 async function checkHealth() {
   try {
@@ -86,6 +103,7 @@ async function mutateMemory(method:"PATCH"|"DELETE",key:string) {
 function openWorkspace(tab:typeof workspaceTab.value) {
   workspaceTab.value = tab; workspaceOpen.value = true;
   if(tab === "memory") void refreshMemory();
+  if(tab === "ideas") void refreshArguments();
   if(tab === "models") void refreshModels();
 }
 
@@ -134,6 +152,8 @@ async function refreshModels() {
 function newConversation() {
   sessionId.value = undefined;
   rememberedFacts.value = [];
+  argumentLedger.value = [];
+  latestToolResult.value = "";
   transcript.value = [];
   conclusions.value = {};
   draft.value = "";
@@ -185,6 +205,12 @@ function handleEvent({ type, payload }: { type: string; payload: any }) {
         kind: "user",
         replyTo: [],
       });
+      break;
+    case "argument_recorded":
+      if (!argumentLedger.value.some(item => item.id === payload.id)) argumentLedger.value.push(payload as LedgerEntry);
+      break;
+    case "agent_tool_result":
+      latestToolResult.value = (names.get(payload.id) ?? payload.id) + " used " + payload.tool + ": " + JSON.stringify(payload.result);
       break;
     case "member_status":
     case "debate_status":
@@ -405,10 +431,13 @@ function addressee(entry: ChatMessage) {
         <button v-for="tab in (['ideas','memory','models','research','voice'] as const)" :key="tab" type="button" :aria-current="workspaceTab===tab ? 'page' : undefined" @click="openWorkspace(tab)">{{ tab }}</button>
       </nav>
       <div class="workspace-body" v-if="workspaceTab==='ideas'">
-        <p>Live proposals, objections and revised positions.</p>
-        <div v-for="entry in transcript.filter(e=>e.kind!=='user' && e.kind!=='chairman')" :key="entry.id" class="workspace-item">
-          <strong>{{ entry.name }} · {{ entry.position==='challenge'?'Objection':entry.position==='revise'?'Changed position':entry.position==='clarify'?'Clarification':'Proposal' }}</strong>
-          <p>{{ entry.message }}</p>
+        <p>Saved argument ledger: proposals, objections, revisions and tool evidence.</p>
+        <p v-if="latestToolResult" role="status">{{ latestToolResult }}</p>
+        <p v-if="!argumentLedger.length">No arguments recorded yet.</p>
+        <div v-for="entry in argumentLedger" :key="entry.id" class="workspace-item">
+          <strong>{{ names.get(entry.agentId) ?? entry.agentId }} · {{ entry.kind }}</strong>
+          <p>{{ entry.text }}</p>
+          <small v-if="entry.evidence">Tool evidence: {{ entry.evidence }}</small>
         </div>
       </div>
       <div class="workspace-body" v-else-if="workspaceTab==='memory'">
