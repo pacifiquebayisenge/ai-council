@@ -67,6 +67,7 @@ const webRequests = ref<WebRequest[]>([]);
 interface WebSource {id:string;permissionId:string;url:string;title:string;accessedAt:string;excerpt:string}
 const webSources = ref<WebSource[]>([]);
 const researchBusy = ref<string|null>(null);
+const researchStatus = ref("");
 const documentTitle = ref("");
 const documentContent = ref("");
 const localDocuments = ref<{id:string;title:string;createdAt:string}[]>([]);
@@ -209,6 +210,7 @@ function newConversation() {
   argumentLedger.value = [];
   webRequests.value = [];
   webSources.value = [];
+  researchStatus.value = "";
   latestToolResult.value = "";
   agentSteps.value = {};
   transcript.value = [];
@@ -270,6 +272,16 @@ function handleEvent({ type, payload }: { type: string; payload: any }) {
       webRequests.value.unshift(payload as WebRequest);
       workspaceTab.value = "research";
       workspaceOpen.value = true;
+      break;
+    case "research_status":
+      researchStatus.value = payload.status === "awaiting_approval"
+        ? "Waiting for your permission before the debate starts."
+        : payload.status === "searching" ? "Searching approved websites…"
+        : payload.status === "complete" ? "Research completed: " + payload.sourceCount + " pages retrieved."
+        : payload.status === "error" ? "Web research failed: " + payload.error
+        : payload.status === "denied" ? "Web research denied. Continuing without internet."
+        : "Research approval timed out. Continuing without internet.";
+      if(payload.status === "complete") void refreshWebRequests();
       break;
     case "agent_step":
       agentSteps.value[payload.id] = payload.action === "TOOL"
@@ -529,7 +541,8 @@ function addressee(entry: ChatMessage) {
         <p>{{ modelStatus }}</p>
       </div>
       <div class="workspace-body" v-else-if="workspaceTab==='research'">
-        <p>Internet access always requires your explicit permission. Approved requests can be researched using free local SearXNG. Every successfully read page is logged below.</p>
+        <p v-if="researchStatus" role="status">{{ researchStatus }}</p>
+        <p>Internet access always requires your explicit permission. Approved requests are automatically searched using free local SearXNG. Every successfully read page is logged below.</p>
         <div v-for="request in webRequests" :key="request.id" class="workspace-item">
           <strong>{{ names.get(request.agentId) ?? request.agentId }} · {{ request.status }}</strong>
           <p>Search requested: {{ request.query }}</p>
@@ -539,7 +552,7 @@ function addressee(entry: ChatMessage) {
             <button type="button" @click="decideWebRequest(request,false)">Deny</button>
           </div>
           <div v-else-if="request.status==='approved'">
-            <button type="button" :disabled="researchBusy!==null" @click="executeWebRequest(request)">{{ researchBusy===request.id ? 'Searching…' : 'Run approved search' }}</button>
+            <button type="button" :disabled="researchBusy!==null" @click="executeWebRequest(request)">{{ researchBusy===request.id ? 'Searching…' : 'Run search again' }}</button>
             <p v-for="source in webSources.filter(item=>item.permissionId===request.id)" :key="source.id">
               <a :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }}</a>
               <small> · {{ new Date(source.accessedAt).toLocaleString() }}</small>
