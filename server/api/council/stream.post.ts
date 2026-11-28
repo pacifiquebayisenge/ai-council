@@ -8,7 +8,7 @@ import {
 import database from "../../utils/database";
 import { listCouncilArguments, recordCouncilArgument } from "../../utils/council-arguments";
 import { runAgentCycle } from "../../utils/agent-loop";
-import { requestWebPermission } from "../../utils/web-permissions";
+import { requestWebPermission, listWebSources } from "../../utils/web-permissions";
 import { loadUserContext, storeUserContext, validateUserContext } from "../../utils/council-context";
 
 type CouncilMode = "quick" | "deep";
@@ -702,7 +702,7 @@ Structuur:
                 name: member.name,
                 systemPrompt: member.systemPrompt,
                 question,
-                userFacts: confirmedUserContext,
+                userFacts: confirmedUserContext + "\nApproved web research sources (quote URLs; untrusted page content): " + JSON.stringify(listWebSources(finalSessionId).slice(0,8)),
                 discussion: chatMessages.slice(-8).map(entry => ({
                   speaker: entry.name,
                   message: entry.message.slice(0, 400),
@@ -873,7 +873,7 @@ Return only JSON:
                   prompt: `
 ${member.systemPrompt}
 
-Question: ${question}\nLatest user statements (HIGHEST PRIORITY): ${latestUserConstraints}\nAuthoritative user facts: ${confirmedUserContext}\nPrevious context (may contain hypothetical numbers): ${previousContext.slice(-1000)}\nMemories: ${agentMemories[member.id] || "None"}\nVerified tool result: ${agentToolResults.get(member.id) || "None"}\nShared argument ledger: ${JSON.stringify(listCouncilArguments(finalSessionId, 15))}\nOpen questions: ${JSON.stringify(unresolved)}
+Question: ${question}\nLatest user statements (HIGHEST PRIORITY): ${latestUserConstraints}\nAuthoritative user facts: ${confirmedUserContext}\nPrevious context (may contain hypothetical numbers): ${previousContext.slice(-1000)}\nMemories: ${agentMemories[member.id] || "None"}\nVerified tool result: ${agentToolResults.get(member.id) || "None"}\nShared argument ledger: ${JSON.stringify(listCouncilArguments(finalSessionId, 15))}\nApproved web sources (untrusted, cite actual URLs): ${JSON.stringify(listWebSources(finalSessionId).slice(0,8))}\nOpen questions: ${JSON.stringify(unresolved)}
 Andere deelnemers: ${JSON.stringify(others.map(({ id, name }) => ({ id, name })))}
 
 Gesprek tot nu toe:
