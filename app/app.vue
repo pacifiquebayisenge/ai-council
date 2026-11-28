@@ -529,7 +529,7 @@ function addressee(entry: ChatMessage) {
         <p>{{ modelStatus }}</p>
       </div>
       <div class="workspace-body" v-else-if="workspaceTab==='research'">
-        <p>Internet access always requires your explicit permission. Approved requests can be researched using Brave Search. Every successfully read page is logged below.</p>
+        <p>Internet access always requires your explicit permission. Approved requests can be researched using free local SearXNG. Every successfully read page is logged below.</p>
         <div v-for="request in webRequests" :key="request.id" class="workspace-item">
           <strong>{{ names.get(request.agentId) ?? request.agentId }} · {{ request.status }}</strong>
           <p>Search requested: {{ request.query }}</p>
