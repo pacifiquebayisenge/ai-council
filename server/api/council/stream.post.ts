@@ -905,7 +905,7 @@ Write one concise paragraph, 40-65 words maximum. No repeated agreement, no intr
                   options: {
                     ...member.options,
                     temperature: 0.5,
-                    num_predict: mode === "deep" ? 1400 : 950,
+                    num_predict: mode === "deep" ? 650 : 450,
                   },
                   keep_alive: keepAlive,
                 },
@@ -968,6 +968,7 @@ Write one concise paragraph, 40-65 words maximum. No repeated agreement, no intr
                 evidence: agentToolResults.get(member.id) ?? null,
               });
               emit("argument_recorded", ledgerEntry);
+              agentToolResults.delete(member.id);
               emit("chat_message", reply);
               if (addressedTo === "user" && reply.followUpQuestion)
                 pendingQuestion = reply.followUpQuestion;
