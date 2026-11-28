@@ -7,7 +7,7 @@ import {
 } from "../../utils/council-ollama";
 import database from "../../utils/database";
 import { listCouncilArguments, recordCouncilArgument } from "../../utils/council-arguments";
-import { runCalculator, type CalculatorRequest } from "../../utils/council-tools";
+import { runAgentCycle } from "../../utils/agent-loop";
 import { loadUserContext, storeUserContext, validateUserContext } from "../../utils/council-context";
 
 type CouncilMode = "quick" | "deep";
@@ -695,38 +695,42 @@ Structuur:
           async function decideAction(member: (typeof participants)[number]) {
             const used = agentDecisions.get(member.id) ?? 0;
             if (used >= 2) return "DONE" as const;
-            const recent = chatMessages.slice(-6).map(entry => ({
-              speaker: entry.name, message: entry.message.slice(0, 320),
-            }));
             try {
-              const raw = await generateCouncilReply({
+              const cycle = await runAgentCycle({
                 model: member.model,
-                prompt: `You are ${member.name}. Decide whether you have a NEW useful contribution.
-User question: ${question}
-Confirmed user facts: ${confirmedUserContext}
-Recent debate: ${JSON.stringify(recent)}
-Choose SPEAK to add a new insight. Choose TOOL when arithmetic on explicit numbers would help. Choose WAIT to listen, or DONE when nothing useful remains.
-Return only JSON: {"action":"SPEAK|WAIT|DONE|TOOL","reason":"short explanation","calculation":{"operation":"add|subtract|multiply|divide|percentage","a":0,"b":0}}`,
-                options: { temperature: 0.15, num_ctx: 4096, num_predict: 100 },
-                keep_alive: keepAlive,
-              }, request.signal, () => {});
-              const decision = parseJsonResponse<{action?:string;calculation?:CalculatorRequest}>(raw);
-              if (decision.action === "TOOL" && decision.calculation) {
-                try {
-                  const result = runCalculator(decision.calculation);
-                  agentToolResults.set(member.id, JSON.stringify(result));
-                  emit("agent_tool_result", { id: member.id, tool: "calculator", result });
-                  return "SPEAK" as const;
-                } catch (error) {
-                  agentToolResults.set(member.id, "Calculator error: " + String(error));
-                  return "SPEAK" as const;
-                }
+                name: member.name,
+                systemPrompt: member.systemPrompt,
+                question,
+                userFacts: confirmedUserContext,
+                discussion: chatMessages.slice(-8).map(entry => ({
+                  speaker: entry.name,
+                  message: entry.message.slice(0, 400),
+                })),
+                arguments: listCouncilArguments(finalSessionId, 15).map(entry => ({
+                  kind: entry.kind, text: entry.text,
+                })),
+                signal: request.signal,
+                keepAlive,
+                maxSteps: mode === "deep" ? 3 : 2,
+                onStep: (step, index) => emit("agent_step", {
+                  id: member.id, action: step.action, reason: step.reason, index,
+                }),
+                onTool: (evidence) => emit("agent_tool_result", {
+                  id: member.id, tool: evidence.tool, result: evidence.output,
+                }),
+              });
+              if (cycle.evidence.length) {
+                agentToolResults.set(member.id, JSON.stringify(cycle.evidence));
               }
-              if (decision.action === "WAIT" || decision.action === "DONE") return decision.action;
-            } catch {
-              // Decision failure falls back to a normal response.
+              return cycle.action;
+            } catch (error) {
+              if (request.signal.aborted) throw error;
+              emit("agent_step", {
+                id: member.id, action: "SPEAK",
+                reason: "Decision unavailable; falling back to normal response.",
+              });
+              return "SPEAK" as const;
             }
-            return "SPEAK" as const;
           }
           const maxReplies =
             participants.length === 1 ? 2 : mode === "deep" ? 7 : 3;
