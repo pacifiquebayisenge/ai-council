@@ -1,17 +1,30 @@
 # Web research: permission first
 
-Web research is **disabled by default**. Ollama remains local, but Brave Search and approved public websites require an internet connection.
+Web research is **disabled by default**. Ollama remains local, but SearXNG and approved public websites require an internet connection.
 
-## Setup
+## Free setup — no API key or credit card
 
-1. Obtain a Brave Search API subscription/key at https://api-dashboard.search.brave.com/
-2. Add to your local `.env` (do **not** commit this key):
+Install Docker Desktop or Docker Engine, then from the project directory:
 
-```dotenv
-BRAVE_SEARCH_API_KEY=your_key_here
+```bash
+docker compose -f docker-compose.searxng.yml up -d
 ```
 
-3. Restart `pnpm dev`.
+SearXNG runs at http://127.0.0.1:8080 and is bound to the local machine only.
+The bundled `searxng/settings.yml` enables JSON responses. Change the example
+`server.secret_key` to a random value before using the service beyond local testing.
+
+Optional `.env` setting:
+
+```dotenv
+SEARXNG_URL=http://127.0.0.1:8080
+```
+
+No Brave Search account, payment card or paid search API is needed. SearXNG
+queries external search engines over the internet, so research is not offline.
+Some upstream search engines may throttle or block automated queries.
+
+Restart `pnpm dev` after starting SearXNG.
 
 ## Flow
 
