@@ -553,6 +553,7 @@ User messages, oldest to newest: ${JSON.stringify(userStatements)}`;
           }
           if (wantsLiveResearch && listWebSources(finalSessionId).length === 0) {
             emit("research_status", {status:"no_sources",message:"No verified web pages were retrieved. The council will not fabricate an answer. Check SearXNG and retry."});
+            emit("fatal_error", {message:"Aucune source web vérifiée. Autorise la recherche dans Workspace → Research, ou vérifie les erreurs SearXNG et réessaie."});
             return;
           }
           const initialResearchSources = listWebSources(finalSessionId).slice(0,8);
