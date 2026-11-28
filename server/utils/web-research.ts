@@ -69,16 +69,20 @@ async function readPublicPage(rawUrl:string):Promise<{title:string;excerpt:strin
 export async function executeApprovedSearch(sessionId:string,id:string):Promise<{sources:WebSource[];errors:string[]}> {
   const permission=getWebPermission(sessionId,id);
   if(!permission || permission.status!=="approved") throw new Error("Explicit approval required");
-  const key=process.env.BRAVE_SEARCH_API_KEY;
-  if(!key) throw new Error("BRAVE_SEARCH_API_KEY is not configured");
-  const endpoint=new URL("https://api.search.brave.com/res/v1/web/search");
+  // SearXNG is a self-hosted, free metasearch engine. Bind it to loopback only.
+  const base=process.env.SEARXNG_URL || "http://127.0.0.1:8080";
+  const endpoint=new URL("/search",base);
+  if(!["127.0.0.1","localhost","::1"].includes(endpoint.hostname) ||
+     !["http:","https:"].includes(endpoint.protocol))
+    throw new Error("SEARXNG_URL must point to a local loopback instance");
   endpoint.searchParams.set("q",permission.query);
-  endpoint.searchParams.set("count","5");
-  const response=await fetch(endpoint,{signal:AbortSignal.timeout(10000),
-    headers:{"Accept":"application/json","X-Subscription-Token":key}});
-  if(!response.ok) throw new Error("Search provider HTTP "+response.status);
-  const data=await response.json() as {web?:{results?:Array<{url:string;title:string}>}};
-  const results=data.web?.results?.slice(0,5) ?? [];
+  endpoint.searchParams.set("format","json");
+  const response=await fetch(endpoint,{signal:AbortSignal.timeout(12000),
+    headers:{"Accept":"application/json"}});
+  if(!response.ok) throw new Error("Local SearXNG HTTP "+response.status+
+    " (enable JSON format in SearXNG settings.yml)");
+  const data=await response.json() as {results?:Array<{url:string;title:string}>};
+  const results=data.results?.slice(0,5) ?? [];
   const sources:WebSource[]=[];const errors:string[]=[];
   for(const result of results) {
     try {
