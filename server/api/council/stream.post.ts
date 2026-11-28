@@ -529,7 +529,8 @@ User messages, oldest to newest: ${JSON.stringify(userStatements)}`;
           // Waiting for user approval never makes a network request.
           const wantsLiveResearch = /recherch|cherch|search|browse|zoek|consult|vérifi|verify|benchmarks?|sources? récentes?|internet|web/i.test(question);
           if (wantsLiveResearch && listWebSources(finalSessionId).length === 0) {
-            const permission = requestWebPermission(finalSessionId, "council", question.slice(0,240));
+            const searchQuery = question.split(/[.!?\n]/)[1]?.trim().slice(0,180) || question.split(/[.!?\n]/)[0]?.trim().slice(0,180) || question.slice(0,180);
+            const permission = requestWebPermission(finalSessionId, "council", searchQuery);
             emit("web_permission_requested", permission);
             emit("research_status", {status:"awaiting_approval",requestId:permission.id});
             let decision = "pending";
@@ -549,6 +550,10 @@ User messages, oldest to newest: ${JSON.stringify(userStatements)}`;
                 emit("research_status", {status:"error",requestId:permission.id,error:String(error)});
               }
             } else emit("research_status", {status:decision==="denied"?"denied":"timed_out",requestId:permission.id});
+          }
+          if (wantsLiveResearch && listWebSources(finalSessionId).length === 0) {
+            emit("research_status", {status:"no_sources",message:"No verified web pages were retrieved. The council will not fabricate an answer. Check SearXNG and retry."});
+            return;
           }
           const initialResearchSources = listWebSources(finalSessionId).slice(0,8);
           const researchInstruction = initialResearchSources.length
