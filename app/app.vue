@@ -59,6 +59,25 @@ interface LedgerEntry {
 }
 const argumentLedger = ref<LedgerEntry[]>([]);
 const latestToolResult = ref("");
+interface WebRequest {
+  id:string; sessionId:string; agentId:string; query:string;
+  status:"pending"|"approved"|"denied"; createdAt:string;
+}
+const webRequests = ref<WebRequest[]>([]);
+async function refreshWebRequests() {
+  if (!sessionId.value) return;
+  try {
+    const response = await $fetch<{requests:WebRequest[]}>("/api/council/web-permissions",{query:{sessionId:sessionId.value}});
+    webRequests.value = response.requests;
+  } catch(error) {workspaceError.value=String(error);}
+}
+async function decideWebRequest(item:WebRequest,approve:boolean) {
+  try {
+    await $fetch("/api/council/web-permissions",{method:"PATCH",body:{sessionId:item.sessionId,id:item.id,approve}});
+    await refreshWebRequests();
+  } catch(error) {workspaceError.value=String(error);}
+}
+
 const agentSteps = ref<Record<string,string>>({});
 async function refreshArguments() {
   if (!sessionId.value) return;
@@ -106,6 +125,7 @@ function openWorkspace(tab:typeof workspaceTab.value) {
   if(tab === "memory") void refreshMemory();
   if(tab === "ideas") void refreshArguments();
   if(tab === "models") void refreshModels();
+  if(tab === "research") void refreshWebRequests();
 }
 
 const guestModels = computed(() => models.value);
@@ -154,6 +174,7 @@ function newConversation() {
   sessionId.value = undefined;
   rememberedFacts.value = [];
   argumentLedger.value = [];
+  webRequests.value = [];
   latestToolResult.value = "";
   agentSteps.value = {};
   transcript.value = [];
@@ -210,6 +231,11 @@ function handleEvent({ type, payload }: { type: string; payload: any }) {
       break;
     case "argument_recorded":
       if (!argumentLedger.value.some(item => item.id === payload.id)) argumentLedger.value.push(payload as LedgerEntry);
+      break;
+    case "web_permission_requested":
+      webRequests.value.unshift(payload as WebRequest);
+      workspaceTab.value = "research";
+      workspaceOpen.value = true;
       break;
     case "agent_step":
       agentSteps.value[payload.id] = payload.action === "TOOL"
@@ -469,7 +495,19 @@ function addressee(entry: ChatMessage) {
         <p>{{ modelStatus }}</p>
       </div>
       <div class="workspace-body" v-else-if="workspaceTab==='research'">
-        <p>Offline calculator. Live websites are unavailable in local-only mode.</p>
+        <p>Internet access always requires your explicit permission. Approved requests are recorded, but automatic browsing is not yet enabled.</p>
+        <div v-for="request in webRequests" :key="request.id" class="workspace-item">
+          <strong>{{ names.get(request.agentId) ?? request.agentId }} · {{ request.status }}</strong>
+          <p>Search requested: {{ request.query }}</p>
+          <small>Requested: {{ new Date(request.createdAt).toLocaleString() }}</small>
+          <div v-if="request.status==='pending'" class="workspace-edit">
+            <button type="button" @click="decideWebRequest(request,true)">Approve request</button>
+            <button type="button" @click="decideWebRequest(request,false)">Deny</button>
+          </div>
+          <small v-else-if="request.status==='approved'">Permission recorded. No website has been visited yet.</small>
+        </div>
+        <p v-if="!webRequests.length">No web research requested yet.</p>
+        <p>Local calculator:</p>
         <div class="workspace-edit">
           <input v-model.number="calcA" type="number" step="any" aria-label="First number"/>
           <select v-model="calcOperation" aria-label="Operation"><option value="add">+</option><option value="subtract">−</option><option value="multiply">×</option><option value="divide">÷</option><option value="percentage">% of</option></select>
