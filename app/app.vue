@@ -59,6 +59,7 @@ interface LedgerEntry {
 }
 const argumentLedger = ref<LedgerEntry[]>([]);
 const latestToolResult = ref("");
+const agentSteps = ref<Record<string,string>>({});
 async function refreshArguments() {
   if (!sessionId.value) return;
   try {
@@ -154,6 +155,7 @@ function newConversation() {
   rememberedFacts.value = [];
   argumentLedger.value = [];
   latestToolResult.value = "";
+  agentSteps.value = {};
   transcript.value = [];
   conclusions.value = {};
   draft.value = "";
@@ -208,6 +210,12 @@ function handleEvent({ type, payload }: { type: string; payload: any }) {
       break;
     case "argument_recorded":
       if (!argumentLedger.value.some(item => item.id === payload.id)) argumentLedger.value.push(payload as LedgerEntry);
+      break;
+    case "agent_step":
+      agentSteps.value[payload.id] = payload.action === "TOOL"
+        ? "Using a tool" : payload.action === "WAIT"
+          ? "Listening" : payload.action === "DONE"
+            ? "Finished" : "Preparing a response";
       break;
     case "agent_tool_result":
       latestToolResult.value = (names.get(payload.id) ?? payload.id) + " used " + payload.tool + ": " + JSON.stringify(payload.result);
@@ -432,6 +440,7 @@ function addressee(entry: ChatMessage) {
       </nav>
       <div class="workspace-body" v-if="workspaceTab==='ideas'">
         <p>Saved argument ledger: proposals, objections, revisions and tool evidence.</p>
+        <p v-for="(step, id) in agentSteps" :key="id" class="workspace-item">{{ names.get(String(id)) ?? id }} · {{ step }}</p>
         <p v-if="latestToolResult" role="status">{{ latestToolResult }}</p>
         <p v-if="!argumentLedger.length">No arguments recorded yet.</p>
         <div v-for="entry in argumentLedger" :key="entry.id" class="workspace-item">
