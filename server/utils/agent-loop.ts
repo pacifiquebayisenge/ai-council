@@ -3,7 +3,7 @@ import { runCalculator, type CalculatorRequest } from "./council-tools";
 
 export type AgentAction = "SPEAK" | "WAIT" | "DONE";
 export interface AgentStep {
-  action: "SPEAK" | "WAIT" | "DONE" | "TOOL";
+  action: "SPEAK" | "WAIT" | "DONE" | "TOOL" | "REQUEST_WEB";
   reason: string;
   calculation?: CalculatorRequest;
   webQuery?: string;
