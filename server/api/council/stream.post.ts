@@ -10,6 +10,7 @@ import { listCouncilArguments, recordCouncilArgument } from "../../utils/council
 import { runAgentCycle } from "../../utils/agent-loop";
 import { requestWebPermission, listWebSources } from "../../utils/web-permissions";
 import { searchCouncilDocuments } from "../../utils/council-documents";
+import { recordAgentStep } from "../../utils/agent-plans";
 import { loadUserContext, storeUserContext, validateUserContext } from "../../utils/council-context";
 
 type CouncilMode = "quick" | "deep";
@@ -714,9 +715,10 @@ Structuur:
                 signal: request.signal,
                 keepAlive,
                 maxSteps: mode === "deep" ? 3 : 2,
-                onStep: (step, index) => emit("agent_step", {
-                  id: member.id, action: step.action, reason: step.reason, index,
-                }),
+                onStep: (step, index) => {
+                  recordAgentStep(finalSessionId, member.id, index, step.action, step.reason);
+                  emit("agent_step", {id: member.id, action: step.action, reason: step.reason, index});
+                },
                 onWebRequest: (query) => {
                   const permission = requestWebPermission(finalSessionId, member.id, query);
                   emit("web_permission_requested", permission);
