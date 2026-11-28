@@ -527,7 +527,7 @@ User messages, oldest to newest: ${JSON.stringify(userStatements)}`;
 
           // Explicitly requested research must finish before agents discuss current facts.
           // Waiting for user approval never makes a network request.
-          const wantsLiveResearch = /(?:recherch|cherch|search|browse|zoek|consult|vérifi|verify)[\\s\\S]{0,120}(?:internet|web|online|source|benchmark|récent|recent|2026)|(?:internet|web|online)[\\s\\S]{0,120}(?:recherch|cherch|search|zoek|consult|vérifi|verify)/i.test(question);
+          const wantsLiveResearch = /recherch|cherch|search|browse|zoek|consult|vérifi|verify|benchmarks?|sources? récentes?|internet|web/i.test(question);
           if (wantsLiveResearch && listWebSources(finalSessionId).length === 0) {
             const permission = requestWebPermission(finalSessionId, "council", question.slice(0,240));
             emit("web_permission_requested", permission);
