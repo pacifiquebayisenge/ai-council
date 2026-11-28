@@ -67,6 +67,27 @@ const webRequests = ref<WebRequest[]>([]);
 interface WebSource {id:string;permissionId:string;url:string;title:string;accessedAt:string;excerpt:string}
 const webSources = ref<WebSource[]>([]);
 const researchBusy = ref<string|null>(null);
+const documentTitle = ref("");
+const documentContent = ref("");
+const localDocuments = ref<{id:string;title:string;createdAt:string}[]>([]);
+async function refreshDocuments() {
+ if(!sessionId.value)return;
+ try {
+  const result=await $fetch<{documents:typeof localDocuments.value}>("/api/council/documents",{query:{sessionId:sessionId.value}});
+  localDocuments.value=result.documents;
+ }catch(error){workspaceError.value=String(error);}
+}
+async function addDocument() {
+ if(!sessionId.value || !documentTitle.value.trim() || !documentContent.value.trim())return;
+ try {
+  await $fetch("/api/council/documents",{method:"POST",body:{
+   sessionId:sessionId.value,title:documentTitle.value,content:documentContent.value
+  }});
+  documentTitle.value="";documentContent.value="";
+  await refreshDocuments();
+ }catch(error){workspaceError.value=String(error);}
+}
+
 async function executeWebRequest(item:WebRequest) {
   researchBusy.value=item.id;
   try {
@@ -137,7 +158,7 @@ function openWorkspace(tab:typeof workspaceTab.value) {
   if(tab === "memory") void refreshMemory();
   if(tab === "ideas") void refreshArguments();
   if(tab === "models") void refreshModels();
-  if(tab === "research") void refreshWebRequests();
+  if(tab === "research") {void refreshWebRequests();void refreshDocuments();}
 }
 
 const guestModels = computed(() => models.value);
@@ -528,6 +549,13 @@ function addressee(entry: ChatMessage) {
           </div>
         </div>
         <p v-if="!webRequests.length">No web research requested yet.</p>
+        <p><strong>Local documents</strong> — add text or Markdown for agents to consult offline.</p>
+        <div class="workspace-edit">
+          <input v-model="documentTitle" placeholder="Document title" aria-label="Document title"/>
+          <textarea v-model="documentContent" rows="4" placeholder="Paste document text here" aria-label="Document content"></textarea>
+          <button type="button" @click="addDocument">Add local document</button>
+        </div>
+        <p v-for="document in localDocuments" :key="document.id">📄 {{ document.title }}</p>
         <p>Local calculator:</p>
         <div class="workspace-edit">
           <input v-model.number="calcA" type="number" step="any" aria-label="First number"/>
