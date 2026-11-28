@@ -54,3 +54,25 @@ export function decideWebPermission(sessionId:string,id:string,approve:boolean):
     .run(approve?"approved":"denied",new Date().toISOString(),id,sessionId);
   return result.changes===1;
 }
+
+export interface WebSource {
+  id:string; permissionId:string; url:string; title:string; accessedAt:string; excerpt:string;
+}
+export function getWebPermission(sessionId:string,id:string):WebPermission|null {
+  return (database.prepare(`SELECT id,session_id AS sessionId,agent_id AS agentId,query,status,
+    created_at AS createdAt,decided_at AS decidedAt FROM council_web_permissions
+    WHERE session_id=? AND id=?`).get(sessionId,id) as WebPermission|undefined) ?? null;
+}
+export function listWebSources(sessionId:string):WebSource[] {
+  return database.prepare(`SELECT s.id,s.permission_id AS permissionId,s.url,s.title,
+    s.accessed_at AS accessedAt,s.excerpt FROM council_web_sources s
+    JOIN council_web_permissions p ON p.id=s.permission_id
+    WHERE p.session_id=? ORDER BY s.accessed_at DESC LIMIT 150`).all(sessionId) as WebSource[];
+}
+export function saveWebSource(permissionId:string,source:{url:string;title:string;excerpt:string}):WebSource {
+  const result:WebSource={id:crypto.randomUUID(),permissionId,url:source.url,
+    title:source.title.slice(0,300),excerpt:source.excerpt.slice(0,2400),accessedAt:new Date().toISOString()};
+  database.prepare(`INSERT INTO council_web_sources(id,permission_id,url,title,accessed_at,excerpt)
+    VALUES (?,?,?,?,?,?)`).run(result.id,result.permissionId,result.url,result.title,result.accessedAt,result.excerpt);
+  return result;
+}
