@@ -6,6 +6,8 @@ import {
   listOllamaModels,
 } from "../../utils/council-ollama";
 import database from "../../utils/database";
+import { listCouncilArguments, recordCouncilArgument } from "../../utils/council-arguments";
+import { runCalculator, type CalculatorRequest } from "../../utils/council-tools";
 import { loadUserContext, storeUserContext, validateUserContext } from "../../utils/council-context";
 
 type CouncilMode = "quick" | "deep";
@@ -688,6 +690,7 @@ Structuur:
           );
           // Independent local decision before each intervention, bounded by the orchestrator.
           const agentDecisions = new Map<string, number>();
+          const agentToolResults = new Map<string, string>();
           async function decideAction(member: (typeof participants)[number]) {
             const used = agentDecisions.get(member.id) ?? 0;
             if (used >= 2) return "DONE" as const;
@@ -701,13 +704,23 @@ Structuur:
 User question: ${question}
 Confirmed user facts: ${confirmedUserContext}
 Recent debate: ${JSON.stringify(recent)}
-Choose SPEAK only to add a concrete option, correct an error, or resolve an objection.
-Choose WAIT to listen, or DONE when nothing useful remains.
-Return only JSON: {"action":"SPEAK|WAIT|DONE","reason":"short explanation"}`,
+Choose SPEAK to add a new insight. Choose TOOL when arithmetic on explicit numbers would help. Choose WAIT to listen, or DONE when nothing useful remains.
+Return only JSON: {"action":"SPEAK|WAIT|DONE|TOOL","reason":"short explanation","calculation":{"operation":"add|subtract|multiply|divide|percentage","a":0,"b":0}}`,
                 options: { temperature: 0.15, num_ctx: 4096, num_predict: 100 },
                 keep_alive: keepAlive,
               }, request.signal, () => {});
-              const decision = parseJsonResponse<{action?:string}>(raw);
+              const decision = parseJsonResponse<{action?:string;calculation?:CalculatorRequest}>(raw);
+              if (decision.action === "TOOL" && decision.calculation) {
+                try {
+                  const result = runCalculator(decision.calculation);
+                  agentToolResults.set(member.id, JSON.stringify(result));
+                  emit("agent_tool_result", { id: member.id, tool: "calculator", result });
+                  return "SPEAK" as const;
+                } catch (error) {
+                  agentToolResults.set(member.id, "Calculator error: " + String(error));
+                  return "SPEAK" as const;
+                }
+              }
               if (decision.action === "WAIT" || decision.action === "DONE") return decision.action;
             } catch {
               // Decision failure falls back to a normal response.
@@ -850,7 +863,7 @@ Return only JSON:
                   prompt: `
 ${member.systemPrompt}
 
-Question: ${question}\nLatest user statements (HIGHEST PRIORITY): ${latestUserConstraints}\nAuthoritative user facts: ${confirmedUserContext}\nPrevious context (may contain hypothetical numbers): ${previousContext.slice(-1000)}\nMemories: ${agentMemories[member.id] || "None"}\nOpen questions: ${JSON.stringify(unresolved)}
+Question: ${question}\nLatest user statements (HIGHEST PRIORITY): ${latestUserConstraints}\nAuthoritative user facts: ${confirmedUserContext}\nPrevious context (may contain hypothetical numbers): ${previousContext.slice(-1000)}\nMemories: ${agentMemories[member.id] || "None"}\nVerified tool result: ${agentToolResults.get(member.id) || "None"}\nShared argument ledger: ${JSON.stringify(listCouncilArguments(finalSessionId, 15))}\nOpen questions: ${JSON.stringify(unresolved)}
 Andere deelnemers: ${JSON.stringify(others.map(({ id, name }) => ({ id, name })))}
 
 Gesprek tot nu toe:
@@ -948,6 +961,13 @@ Write one concise paragraph, 40-65 words maximum. No repeated agreement, no intr
                 createdAt: new Date().toISOString(),
               };
               chatMessages.push(reply);
+              const kind = position === "challenge" ? "objection" : position === "revise" ? "revision" : position === "clarify" ? "clarification" : "proposal";
+              const ledgerEntry = recordCouncilArgument({
+                sessionId: finalSessionId, agentId: member.id, kind, text: message,
+                targetId: addressedTo && addressedTo !== "user" ? addressedTo : null,
+                evidence: agentToolResults.get(member.id) ?? null,
+              });
+              emit("argument_recorded", ledgerEntry);
               emit("chat_message", reply);
               if (addressedTo === "user" && reply.followUpQuestion)
                 pendingQuestion = reply.followUpQuestion;
