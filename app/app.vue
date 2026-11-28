@@ -64,11 +64,23 @@ interface WebRequest {
   status:"pending"|"approved"|"denied"; createdAt:string;
 }
 const webRequests = ref<WebRequest[]>([]);
+interface WebSource {id:string;permissionId:string;url:string;title:string;accessedAt:string;excerpt:string}
+const webSources = ref<WebSource[]>([]);
+const researchBusy = ref<string|null>(null);
+async function executeWebRequest(item:WebRequest) {
+  researchBusy.value=item.id;
+  try {
+    await $fetch("/api/council/web-research",{method:"POST",body:{sessionId:item.sessionId,id:item.id}});
+    await refreshWebRequests();
+  } catch(error) {workspaceError.value=String(error);}
+  finally {researchBusy.value=null;}
+}
 async function refreshWebRequests() {
   if (!sessionId.value) return;
   try {
-    const response = await $fetch<{requests:WebRequest[]}>("/api/council/web-permissions",{query:{sessionId:sessionId.value}});
+    const response = await $fetch<{requests:WebRequest[];sources:WebSource[]}>("/api/council/web-permissions",{query:{sessionId:sessionId.value}});
     webRequests.value = response.requests;
+    webSources.value = response.sources;
   } catch(error) {workspaceError.value=String(error);}
 }
 async function decideWebRequest(item:WebRequest,approve:boolean) {
@@ -175,6 +187,7 @@ function newConversation() {
   rememberedFacts.value = [];
   argumentLedger.value = [];
   webRequests.value = [];
+  webSources.value = [];
   latestToolResult.value = "";
   agentSteps.value = {};
   transcript.value = [];
@@ -495,7 +508,7 @@ function addressee(entry: ChatMessage) {
         <p>{{ modelStatus }}</p>
       </div>
       <div class="workspace-body" v-else-if="workspaceTab==='research'">
-        <p>Internet access always requires your explicit permission. Approved requests are recorded, but automatic browsing is not yet enabled.</p>
+        <p>Internet access always requires your explicit permission. Approved requests can be researched using Brave Search. Every successfully read page is logged below.</p>
         <div v-for="request in webRequests" :key="request.id" class="workspace-item">
           <strong>{{ names.get(request.agentId) ?? request.agentId }} · {{ request.status }}</strong>
           <p>Search requested: {{ request.query }}</p>
@@ -504,7 +517,15 @@ function addressee(entry: ChatMessage) {
             <button type="button" @click="decideWebRequest(request,true)">Approve request</button>
             <button type="button" @click="decideWebRequest(request,false)">Deny</button>
           </div>
-          <small v-else-if="request.status==='approved'">Permission recorded. No website has been visited yet.</small>
+          <div v-else-if="request.status==='approved'">
+            <button type="button" :disabled="researchBusy!==null" @click="executeWebRequest(request)">{{ researchBusy===request.id ? 'Searching…' : 'Run approved search' }}</button>
+            <p v-for="source in webSources.filter(item=>item.permissionId===request.id)" :key="source.id">
+              <a :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }}</a>
+              <small> · {{ new Date(source.accessedAt).toLocaleString() }}</small>
+              <span> — {{ source.excerpt.slice(0,300) }}</span>
+            </p>
+            <small v-if="!webSources.some(item=>item.permissionId===request.id)">No website has been visited for this request yet.</small>
+          </div>
         </div>
         <p v-if="!webRequests.length">No web research requested yet.</p>
         <p>Local calculator:</p>
