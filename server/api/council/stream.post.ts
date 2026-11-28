@@ -685,6 +685,7 @@ Structuur:
             participants: successfulRoundOne.map((answer) => answer.id),
           });
 
+          const latestUserConstraints = userStatements.slice(-10).join(" | ");
           const participants = selectedCouncillors.filter((member) =>
             successfulRoundOne.some((answer) => answer.id === member.id),
           );
